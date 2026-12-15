@@ -101,12 +101,14 @@ function sunsetMin(dateStr) {
   return Math.round(720 - 4 * (MUSEUM[1] - ha * 180 / Math.PI) - eqt + 480);
 }
 
-// 展廳：週二至週五 09:00–17:00、週末 09:00–18:00、週一休館（國定假日與連假週一無法反映）
+// 展廳：週二至週五 09:00–17:00、週末與國定假日 09:00–18:00、週一休館
+// 只列日期固定的國定假日；農曆節日、補假與連假週一無法反映
 const FREE_DAYS = ['01-01', '05-18', '09-27', '10-10'];
+const HOLIDAYS = ['01-01', '02-28', '04-04', '10-10'];
 function museumStatus() {
   const { day, min } = taipeiNow();
   const today = todayStr();
-  const close = day >= 6 ? 18 * 60 : 17 * 60;
+  const close = day >= 6 || HOLIDAYS.includes(today.slice(5)) ? 18 * 60 : 17 * 60;
   let st;
   if (day === 1) st = { cls: 'off', text: '今天週一，展廳休館；戶外園區照常開放' };
   else if (min < 9 * 60) st = { cls: 'later', text: '展廳 09:00 開館，今天開到 ' + hhmm(close) };
