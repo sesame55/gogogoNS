@@ -8,7 +8,7 @@
    後面的段落會覆寫前面的設定；要改配色或內頁樣式，優先改第 4、5 段。 */
 
 :root {
-  --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+  --mono: ui-monospace, Menlo, monospace;
   --en: var(--sans);
   --bar-h: 4.25rem;
   color-scheme: light;
@@ -994,7 +994,7 @@ main {
 3. 字型與元件細節
 ================================================================ */
 :root {
-  --sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  --sans: "PingFang TC", "Noto Sans TC", "Noto Sans CJK TC", "Microsoft JhengHei", sans-serif;
   --slow: .7s ease-in-out;
 }
 body {
@@ -1108,7 +1108,7 @@ a.card:hover {
   --hm-hair: rgba(22,25,23,.13);
   --hm-photo: grayscale(.4) saturate(.7) contrast(1.05) brightness(1.04);
   --hm-line: rgba(247,247,242,.85);
-  --brush: "LXGW WenKai TC", "Noto Serif TC", serif;
+  --brush: "LXGW WenKai TC", "BiauKai", "DFKai-SB", serif;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -2205,6 +2205,12 @@ body:has(#home:not([hidden])) {
   color: #A8741A;
 }
 /* 依日期自動隱藏的內容（hidden 要壓過各元件自己的 display） */
+.seg[hidden],
+.shop[hidden],
+.shops[hidden],
+.sub[hidden],
+.open-note[hidden],
+.check li[hidden],
 [data-from][hidden],
 [data-until][hidden],
 .notice[hidden],
@@ -2229,6 +2235,9 @@ em[data-until] {
   border-left: 2px solid var(--hm-jade);
   background: var(--surface);
   line-height: 1.7;
+}
+.ik-h2 + .today {
+  margin-top: 1.6rem;
 }
 .today b {
   display: block;
@@ -2520,4 +2529,50 @@ em[data-until] {
   :root:not([data-theme="light"]) .status.later {
     color: #E0B566;
   }
+}
+
+/* 美食：「現在有開」篩選與合併標記 */
+#open-only {
+  margin-left: auto;
+}
+.open-note {
+  margin: 1rem 0 0;
+  font-size: .88rem;
+  color: var(--hm-jade);
+}
+.pin.pin-town {
+  width: 7rem;
+  height: 1.75rem;
+  cursor: pointer;
+}
+
+/* 行程：店名導航連結、現在進行到的時段 */
+.shop-nav {
+  color: var(--hm-jade);
+  text-underline-offset: .2em;
+}
+.timeline li.now {
+  background: color-mix(in srgb, var(--hm-jade) 10%, transparent);
+  box-shadow: 0 0 0 .5rem color-mix(in srgb, var(--hm-jade) 10%, transparent);
+}
+.timeline li.now h3::after {
+  content: "現在";
+  margin-left: .6rem;
+  padding: .1rem .5rem;
+  border-radius: 2px;
+  background: var(--hm-jade);
+  color: var(--hm-porcelain);
+  font-family: var(--sans);
+  font-size: .72rem;
+  font-weight: 500;
+  letter-spacing: .1em;
+  vertical-align: .15em;
+}
+
+/* 頁首英文小標：墊一層瓷白，避免跟照片混在一起 */
+.page:not(#home) .page-head .en {
+  align-self: flex-start;
+  width: fit-content;
+  padding: .3rem .7rem;
+  background: color-mix(in srgb, var(--hm-porcelain) 82%, transparent);
 }

@@ -46,11 +46,14 @@ function taipeiNow() {
     .formatToParts(new Date()).map(x => [x.type, x.value]));
   return { day: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(p.weekday) + 1, min: +p.hour * 60 + +p.minute };
 }
-const hhmm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+const hhmm = m => String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
 function shopStatus(s) {
   if (!s.open) return null;
   const { day, min } = taipeiNow();
   const week = parseOpen(s.open);
+  // 前一天開到凌晨的店，過了午夜仍算營業中
+  const late = (week[day === 1 ? 7 : day - 1] || []).find(([, b]) => min < b - 1440);
+  if (late) return { cls: 'open', text: '營業中・到 ' + hhmm(late[1]) };
   if (!(day in week)) return { cls: 'off', text: '今日公休' };
   const ranges = week[day];
   if (!ranges) return { cls: 'unknown', text: '今天有營業・時間未載明' };
@@ -131,7 +134,8 @@ function renderToday() {
 const driveText = s => s.drive === '館內' ? '就在南院館內' : '南大門開車' + s.drive;
 
 document.querySelectorAll('.shops').forEach(ul => {
-  SHOPS.filter(s => s.area === ul.dataset.area).forEach(s => {
+  const { area, kind } = ul.dataset;
+  SHOPS.filter(s => s.area === area && (!kind || (s.kind || 'meal') === kind)).forEach(s => {
     const li = document.createElement('li');
     li.className = 'shop';
     li.innerHTML =
@@ -146,18 +150,68 @@ document.querySelectorAll('.shops').forEach(ul => {
       '<div class="shop-links">' +
         '<a href="' + navUrl(s) + '" target="_blank" rel="noopener">導航</a>' +
         (s.fb ? '<a href="' + s.fb + '" target="_blank" rel="noopener">Facebook</a>' : '') +
+        (s.link ? '<a href="' + s.link[1] + '" target="_blank" rel="noopener">' + s.link[0] + '</a>' : '') +
       '</div>';
     if (s.ll) li.querySelector('.num').addEventListener('click', () => focusShop(s));
+    s.li = li;
     s.el = li.querySelector('.status');
     ul.appendChild(li);
   });
 });
 const MUSEUM = [23.47384, 120.29233];   // 南院本館（OSM）
-renderStatus();
-renderToday();
-setInterval(() => { renderStatus(); renderToday(); }, 60000);
+// 內文裡的店名連到導航
+document.querySelectorAll('[data-shop]').forEach(a => {
+  const s = SHOPS.find(x => x.name.startsWith(a.dataset.shop));
+  if (s) Object.assign(a, { href: navUrl(s), target: '_blank', rel: 'noopener' });
+});
+
+// 「現在有開」：清單與地圖只留營業中的店；公休不固定的店無法判斷，不列入
+const openBtn = document.getElementById('open-only');
+const openOnly = () => openBtn.getAttribute('aria-pressed') === 'true';
+const isShown = s => !openOnly() || (shopStatus(s) || {}).cls === 'open';
+function applyOpenOnly() {
+  let n = 0;
+  document.querySelectorAll('.shops').forEach(ul => {
+    const shown = SHOPS.filter(s => s.li.parentNode === ul && !(s.li.hidden = !isShown(s))).length;
+    ul.hidden = ul.previousElementSibling.hidden = !shown;
+    n += shown;
+  });
+  const note = document.getElementById('open-note');
+  note.hidden = !openOnly();
+  note.textContent = n ? '現在有開的有 ' + n + ' 家。公休不固定的店沒有列入。' : '現在沒有店家營業，再按一次「現在有開」看全部。';
+  if (map) layoutPins();
+}
+openBtn.addEventListener('click', () => {
+  openBtn.setAttribute('aria-pressed', !openOnly());
+  applyOpenOnly();
+});
+
+// 一日遊：標出現在進行到哪一段（週一休館、早上 6 點前與晚上 8 點後不標）
+function renderNow() {
+  const { day, min } = taipeiNow();
+  let cur = null;
+  const items = document.querySelectorAll('#panel-1 .timeline > li');
+  if (day !== 1 && min >= 6 * 60 && min < 20 * 60) items.forEach(li => {
+    const t = li.querySelector('time').textContent;
+    if (!/^\d/.test(t) || min >= toMin(t)) cur = li;
+  });
+  items.forEach(li => {
+    li.classList.toggle('now', li === cur);
+    if (li === cur) li.setAttribute('aria-current', 'time');
+    else li.removeAttribute('aria-current');
+  });
+}
 
 let map;
+function refresh() {
+  renderStatus();
+  renderToday();
+  renderNow();
+  if (openOnly()) applyOpenOnly();
+}
+refresh();
+setInterval(refresh, 60000);
+
 const markers = new Map();
 // OpenStreetMap 圖磚：需經 http(s) 開啟（file:// 沒有 Referer 會被擋），本機預覽請用 localhost
 const osmLayer = () => L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -173,10 +227,7 @@ function initMap() {
     zIndexOffset: 1000
   }).addTo(map).bindPopup('<b>故宮南院</b>本館');
   SHOPS.filter(s => s.ll).forEach(s => {
-    // 館內餐廳與南院標記同點，圖示往右上偏移避免重疊
-    const anchor = s.nudge ? [-4, 30] : [13, 13];
-    const m = L.marker(s.ll, { icon: L.divIcon({ className: '', html: '<div class="pin">' + s.no + '</div>', iconSize: [26, 26], iconAnchor: anchor, popupAnchor: s.nudge ? [17, -30] : [0, -13] }) })
-      .addTo(map)
+    const m = L.marker(s.ll, { icon: L.divIcon({ className: '', html: '<div class="pin">' + s.no + '</div>', iconSize: [26, 26], iconAnchor: [13, 13], popupAnchor: [0, -13] }) })
       .bindPopup(() => {
         const st = shopStatus(s);
         return '<b>' + s.name + '</b>' + (st ? '<span class="status ' + st.cls + '">' + st.text + '</span><br>' : '') +
@@ -184,8 +235,54 @@ function initMap() {
       });
     markers.set(s, m);
   });
+  map.on('zoomend', layoutPins);
   showArea('南院');
+  layoutPins();
   initRings();
+}
+// 標記排列：縮小時太保市區合併成一個標記；其餘重疊的標記往旁邊推開，南院標記固定不動
+const PIN = 27;
+let townPin;
+function layoutPins() {
+  const far = map.getZoom() < 15;
+  const town = [];
+  const pins = [{ ...map.project(MUSEUM), fixed: true }];
+  markers.forEach((m, s) => {
+    const merged = far && s.area === '太保';
+    if (!isShown(s) || merged) m.remove();
+    else {
+      m.addTo(map);
+      pins.push({ m, x0: map.project(s.ll).x, y0: map.project(s.ll).y, ...map.project(s.ll) });
+    }
+    if (merged && isShown(s)) town.push(s);
+  });
+  for (let k = 0, moved = true; moved && k < 200; k++) {
+    moved = false;
+    pins.forEach((p, i) => pins.slice(i + 1).forEach(q => {
+      const dx = q.x - p.x, dy = q.y - p.y;
+      const ox = PIN - Math.abs(dx), oy = PIN - Math.abs(dy);
+      if (ox <= .5 || oy <= .5) return;
+      moved = true;
+      const [axis, by] = ox <= oy ? ['x', dx < 0 ? -ox : ox] : ['y', dy < 0 ? -oy : oy];
+      if (p.fixed) q[axis] += by;
+      else { p[axis] -= by / 2; q[axis] += by / 2; }
+    }));
+  }
+  pins.forEach(p => {
+    if (p.fixed) return;
+    const dx = Math.round(p.x - p.x0), dy = Math.round(p.y - p.y0);
+    const el = p.m.getElement();
+    el.style.marginLeft = dx - 13 + 'px';
+    el.style.marginTop = dy - 13 + 'px';
+    p.m.options.icon.options.popupAnchor = [dx, dy - 13];
+  });
+  if (townPin) townPin.remove();
+  townPin = null;
+  if (!town.length) return;
+  const mid = i => town.reduce((sum, s) => sum + s.ll[i], 0) / town.length;
+  townPin = L.marker([mid(0), mid(1)], { title: '放大看太保市區的店家',
+    icon: L.divIcon({ className: '', html: '<div class="pin pin-town">太保市區 ' + town.length + ' 家</div>', iconSize: [112, 28], iconAnchor: [56, 14] }) })
+    .addTo(map).on('click', () => showArea('太保'));
 }
 // 以南院為中心的直線距離圈（公里）；標籤放在圓上最靠近畫面中央的位置
 const RINGS = [1, 2, 3, 5, 10, 15, 20];
@@ -227,17 +324,17 @@ function placeRingLabels() {
   });
 }
 function showArea(area) {
-  document.querySelectorAll('.chips button').forEach(b => b.setAttribute('aria-pressed', b.dataset.area === area));
+  document.querySelectorAll('.chips [data-area]').forEach(b => b.setAttribute('aria-pressed', b.dataset.area === area));
   const pts = SHOPS.filter(s => s.ll && (!area || s.area === area)).map(s => s.ll);
   if (area === '南院' || !area) pts.push(MUSEUM);
   map.fitBounds(pts, { padding: [28, 28], maxZoom: 17 });
 }
 function focusShop(s) {
   document.getElementById('map').scrollIntoView({ behavior: 'smooth', block: 'center' });
-  map.setView(s.ll, 17);
+  map.setView(s.ll, 17, { animate: false });   // 不用動畫，標記才會立刻排好、能開說明
   markers.get(s).openPopup();
 }
-document.querySelectorAll('.chips button').forEach(b => b.addEventListener('click', () => showArea(b.dataset.area)));
+document.querySelectorAll('.chips [data-area]').forEach(b => b.addEventListener('click', () => showArea(b.dataset.area)));
 
 // ---------- 園區地圖（看展頁） ----------
 let parkMap;
@@ -305,11 +402,11 @@ tabs.forEach((t, i) => {
 // 勾選清單記在本機瀏覽器
 const boxes = document.querySelectorAll('.check input');
 let saved = [];
-try { saved = JSON.parse(localStorage.getItem('npm-south-check-v4') || '[]'); } catch (e) {}
+try { saved = JSON.parse(localStorage.getItem('npm-south-check-v5') || '[]'); } catch (e) {}
 boxes.forEach((b, i) => {
   b.checked = !!saved[i];
   b.addEventListener('change', () => {
-    try { localStorage.setItem('npm-south-check-v4', JSON.stringify([...boxes].map(x => x.checked))); } catch (e) {}
+    try { localStorage.setItem('npm-south-check-v5', JSON.stringify([...boxes].map(x => x.checked))); } catch (e) {}
   });
 });
 
